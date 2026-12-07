@@ -4,6 +4,7 @@ import { ReplicaManager } from './ReplicaManager'
 
 export type ReplicasOptions = {
   replicas: PrismaClient[]
+  defaultReadClient?: 'primary' | 'replica'
 }
 
 const readOperations = [
@@ -74,7 +75,7 @@ export const readReplicas = (options: ReplicasOptions) =>
           if (transaction) {
             return query(args)
           }
-          if (readOperations.includes(operation)) {
+          if (options.defaultReadClient !== 'primary' && readOperations.includes(operation)) {
             const replica = replicaManager.pickReplica()
             if (model) {
               return replica[model][operation](args)

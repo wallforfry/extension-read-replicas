@@ -55,11 +55,28 @@ function createPrisma() {
       },
     })
 
-  return [basePrisma, prisma] as const
+  const prismaDefaultPrimary = basePrisma
+    .$extends(
+      readReplicas({
+        replicas: [replicaClientWithLogging],
+        defaultReadClient: 'primary',
+      }),
+    )
+    .$extends({
+      query: {
+        $allOperations({ args, operation, query }) {
+          logs.push({ server: 'primary', operation })
+          return query(args)
+        },
+      },
+    })
+
+  return [basePrisma, prisma, prismaDefaultPrimary] as const
 }
 
 let basePrisma: PrismaClient
 let prisma: ReturnType<typeof createPrisma>[1]
+let prismaDefaultPrimary: ReturnType<typeof createPrisma>[2]
 
 beforeAll(async () => {
   await execa('pnpm', ['prisma', 'db', 'push'], {
@@ -68,7 +85,7 @@ beforeAll(async () => {
   await execa('pnpm', ['prisma', 'generate'], {
     cwd: __dirname,
   })
-  ;[basePrisma, prisma] = createPrisma()
+  ;[basePrisma, prisma, prismaDefaultPrimary] = createPrisma()
 })
 
 beforeEach(async () => {
@@ -88,6 +105,18 @@ test('client throws an error when given an empty read replica list', async () =>
 
 test('read query is executed against replica', async () => {
   await prisma.user.findMany()
+
+  expect(logs).toEqual([{ server: 'replica', operation: 'findMany' }])
+})
+
+test('read query is executed against primary when defaultReadClient is primary', async () => {
+  await prismaDefaultPrimary.user.findMany()
+
+  expect(logs).toEqual([{ server: 'primary', operation: 'findMany' }])
+})
+
+test('read query is executed against replica if $replica() is used when defaultReadClient is primary', async () => {
+  await prismaDefaultPrimary.$replica().user.findMany()
 
   expect(logs).toEqual([{ server: 'replica', operation: 'findMany' }])
 })
@@ -191,6 +220,7 @@ test('replica client with options', async () => {
 afterAll(async () => {
   // Disconnect main extended client first (this will disconnect its replicas via the extension)
   await prisma.$disconnect()
+  await prismaDefaultPrimary.$disconnect()
   // Disconnect base client
   await basePrisma.$disconnect()
   // Disconnect any remaining standalone replica clients (shouldn't be any, but just in case)

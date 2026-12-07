@@ -110,6 +110,22 @@ If you want to execute a read query against the primary server, you can use the 
 prisma.$primary().user.findMany({ where: { ... }})
 ```
 
+### Reading from the primary by default
+
+Set `defaultReadClient` to `'primary'` to keep every query on the primary server and opt in to the replicas per query with `$replica()`. It defaults to `'replica'`.
+
+```ts
+const prisma = new PrismaClient({ adapter: mainAdapter }).$extends(
+  readReplicas({
+    replicas: [replicaClient],
+    defaultReadClient: 'primary',
+  }),
+)
+
+prisma.user.findMany() // primary
+prisma.$replica().user.findMany() // replica
+```
+
 ### Forcing request to go through a replica
 
 Sometimes you might want to do the opposite and route the request to a replica even though
